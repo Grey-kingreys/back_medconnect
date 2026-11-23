@@ -1,4 +1,8 @@
-import { LIBELLES_ANOMALIE, etatRattachement } from './anomalies';
+import {
+  LIBELLES_ANOMALIE,
+  etatRattachement,
+  libelleAnomalie,
+} from './anomalies';
 
 describe('Rattachement des ventes sans stock', () => {
   it('en attente', () => {
@@ -59,5 +63,25 @@ describe('Rattachement des ventes sans stock', () => {
     for (const valeur of Object.values(LIBELLES_ANOMALIE)) {
       expect(valeur.length).toBeGreaterThan(0);
     }
+  });
+
+  it('libelle une remontée après la clôture selon son entité', () => {
+    const t = 'REMONTEE_APRES_CLOTURE' as const;
+    expect(libelleAnomalie(t, 'VENTE', { raison: 'JOURNEE_CLOTUREE' })).toBe(
+      'Vente remontée après la clôture',
+    );
+    expect(
+      libelleAnomalie(t, 'RemboursementCredit', {
+        raison: 'REMBOURSEMENT_CREDIT_CAISSE_FERMEE',
+      }),
+    ).toBe('Remboursement remonté après la clôture');
+    expect(
+      libelleAnomalie(t, 'SessionCaisse', {
+        raison: 'CAISSE_FERMEE_APRES_CLOTURE',
+      }),
+    ).toBe('Caisse fermée après la clôture');
+    expect(libelleAnomalie('ECART_CAISSE', 'SessionCaisse', null)).toBe(
+      'Écart de caisse',
+    );
   });
 });
