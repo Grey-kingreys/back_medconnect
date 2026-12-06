@@ -8,7 +8,7 @@ import type { Anomalie, Prisma } from 'generated/prisma/client';
 import { PrismaService } from 'src/common/services/prisma.service';
 import { AccesPharmacieService } from '../acces-pharmacie.service';
 import {
-  LIBELLES_ANOMALIE,
+  libelleAnomalie,
   etatRattachement,
   type Rattachement,
 } from '../domaine/anomalies';
@@ -316,7 +316,7 @@ export class AnomaliesService {
       return {
         id: l.id,
         type: l.type,
-        libelle: LIBELLES_ANOMALIE[l.type],
+        libelle: libelleAnomalie(l.type, l.pieceType, l.details),
         statut: l.statut,
         creeLe: l.creeLe,
         pieceType: l.pieceType,
