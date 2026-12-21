@@ -21,6 +21,7 @@ export const LIBELLES_ANOMALIE: Record<TypeAnomalie, string> = {
   THEORIQUE_DIVERGENT: 'Inventaire hors ligne : stock différent du poste',
   CREDIT_TROP_PERCU: 'Crédit : trop-perçu sur un remboursement',
   IMPORT_DIFFERE_PARTIEL: 'Import Excel hors ligne : lignes non importées',
+  OPERATION_ECARTEE: 'Opération du poste mise de côté',
 };
 
 /**

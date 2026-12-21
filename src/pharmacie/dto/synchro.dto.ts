@@ -73,6 +73,7 @@ export const TYPES_EVENEMENT = [
   'REMBOURSEMENT_CREDIT',
   'DATE_LIMITE_MODIFIEE',
   'IMPORT_STOCK_FICHIER',
+  'OPERATION_ECARTEE',
 ] as const;
 
 export class EtatPosteDto {
@@ -456,6 +457,32 @@ export class CorpsAnomalieTraiteeDto {
   @Transform(rognerTexte)
   @MaxLength(500)
   commentaire?: string;
+}
+
+/**
+ * Opération mise de côté par le titulaire du poste : elle remplace, à la même séquence, une opération que le
+ * serveur ne pouvait pas lire. Jamais le corps de l'opération écartée, seulement son type, le motif et un résumé.
+ */
+export const MOTIFS_OPERATION_ECARTEE = [
+  '400',
+  '413',
+  'STATUT_INCONNU',
+] as const;
+
+export class CorpsOperationEcarteeDto {
+  @IsUUID('all')
+  evenementIdEcarte: string;
+
+  @IsIn(TYPES_EVENEMENT)
+  typeEcarte: (typeof TYPES_EVENEMENT)[number];
+
+  @IsIn(MOTIFS_OPERATION_ECARTEE)
+  motif: (typeof MOTIFS_OPERATION_ECARTEE)[number];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  resume?: string;
 }
 
 /** Fournisseur créé hors ligne : l'identifiant vient du poste ; un fournisseur de même nom déjà là est réutilisé. */
