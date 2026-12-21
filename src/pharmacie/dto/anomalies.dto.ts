@@ -32,6 +32,7 @@ export const TYPES_ANOMALIE = [
   'THEORIQUE_DIVERGENT',
   'CREDIT_TROP_PERCU',
   'IMPORT_DIFFERE_PARTIEL',
+  'OPERATION_ECARTEE',
 ] as const;
 
 export class ListerAnomaliesDto {

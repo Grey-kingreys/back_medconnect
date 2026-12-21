@@ -196,6 +196,8 @@ export const PERMISSIONS_PAR_TYPE: Readonly<Record<string, readonly string[]>> =
     REMBOURSEMENT_CREDIT: [PERMISSIONS.CREDIT_WRITE],
     DATE_LIMITE_MODIFIEE: [PERMISSIONS.CREDIT_WRITE],
     IMPORT_STOCK_FICHIER: [PERMISSIONS.STOCK_WRITE],
+    // Décidée par le titulaire sur le poste (caisse:superviser, contrôlé côté poste) : sans droit propre ici.
+    OPERATION_ECARTEE: [],
   };
 
 /** Permissions requises pour un type d'événement (aucune pour un type absent du tableau). */
@@ -458,6 +460,13 @@ export function resumeEvenement(type: unknown, corps: unknown): Resume {
       };
     case 'DATE_LIMITE_MODIFIEE':
       return { venteId: texteLisible(c.venteId) };
+    // Opération mise de côté : le type et l'identifiant écartés, jamais le résumé libre.
+    case 'OPERATION_ECARTEE':
+      return {
+        evenementIdEcarte: texteLisible(c.evenementIdEcarte),
+        typeEcarte: texteLisible(c.typeEcarte),
+        motif: texteLisible(c.motif),
+      };
     default:
       return {};
   }

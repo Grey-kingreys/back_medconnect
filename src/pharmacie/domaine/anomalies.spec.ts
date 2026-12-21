@@ -59,7 +59,7 @@ describe('Rattachement des ventes sans stock', () => {
 
   it('un libellé par type', () => {
     const cles = Object.keys(LIBELLES_ANOMALIE);
-    expect(cles).toHaveLength(18);
+    expect(cles).toHaveLength(19);
     for (const valeur of Object.values(LIBELLES_ANOMALIE)) {
       expect(valeur.length).toBeGreaterThan(0);
     }

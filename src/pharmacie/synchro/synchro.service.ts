@@ -70,6 +70,7 @@ import {
   CorpsCorrectionQuantiteDto,
   CorpsFicheCreeeDto,
   CorpsFicheModifieeDto,
+  CorpsOperationEcarteeDto,
   CorpsClientCreditCreeDto,
   CorpsClientCreditModifieDto,
   CorpsRemboursementCreditDto,
@@ -810,7 +811,8 @@ export class SynchroService {
       | 'FICHE_MODIFIEE_ENTRETEMPS'
       | 'THEORIQUE_DIVERGENT'
       | 'CREDIT_TROP_PERCU'
-      | 'IMPORT_DIFFERE_PARTIEL',
+      | 'IMPORT_DIFFERE_PARTIEL'
+      | 'OPERATION_ECARTEE',
     pieceType: string,
     pieceId: string,
     details: Prisma.InputJsonObject,
@@ -941,6 +943,16 @@ export class SynchroService {
           e.corps,
         );
         return this.appliquerImportStock(tx, ctx, corps, utilisateur, local);
+      }
+      case 'OPERATION_ECARTEE': {
+        const corps = await this.corpsValide(CorpsOperationEcarteeDto, e.corps);
+        return this.appliquerOperationEcartee(
+          tx,
+          ctx,
+          corps,
+          utilisateur,
+          local,
+        );
       }
       case 'FICHE_MODIFIEE': {
         const corps = await this.corpsValide(CorpsFicheModifieeDto, e.corps);
@@ -1550,6 +1562,44 @@ export class SynchroService {
       ];
     }
     return resultat;
+  }
+
+  // ------------------------------------------------- opération mise de côté par le titulaire du poste
+
+  /**
+   * Remplace, à la même séquence, une opération que le serveur ne pouvait pas lire : aucune écriture de stock
+   * ni de caisse, une anomalie pour le titulaire. L'idempotence vient de l'identifiant de l'événement.
+   */
+  private async appliquerOperationEcartee(
+    tx: Tx,
+    ctx: ContexteRejeu,
+    corps: CorpsOperationEcarteeDto,
+    utilisateur: UtilisateurCharge,
+    local: Date,
+  ): Promise<ResultatApplication> {
+    const auteur = `${utilisateur.prenom} ${utilisateur.nom}`.trim();
+    const anomalie = await this.creerAnomalie(
+      tx,
+      ctx,
+      'OPERATION_ECARTEE',
+      'Poste',
+      ctx.poste.id,
+      {
+        evenementIdEcarte: corps.evenementIdEcarte,
+        typeEcarte: corps.typeEcarte,
+        motif: corps.motif,
+        ...(corps.resume ? { resume: corps.resume } : {}),
+        posteCode: ctx.poste.code,
+        utilisateurId: utilisateur.id,
+        utilisateurNom: auteur,
+        jourMetier: jourConakry(local),
+        message: `Une opération du poste ${ctx.poste.code} (${corps.typeEcarte}) ne pouvait pas être lue par le serveur. ${auteur} l'a mise de côté : elle reste enregistrée sur le poste et n'a pas été prise en compte ici. Vérifiez-la avec le titulaire du poste.`,
+      },
+    );
+    return {
+      piece: { type: 'ANOMALIE', id: anomalie.id },
+      anomalies: [anomalie],
+    };
   }
 
   // ------------------------------------------------- fiches hors ligne (modification, création)
