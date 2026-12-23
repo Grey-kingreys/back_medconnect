@@ -4,7 +4,7 @@ export const LIBELLES_ANOMALIE: Record<TypeAnomalie, string> = {
   STOCK_NEGATIF: 'Vente sans stock',
   ECART_INVENTAIRE: "Écart d'inventaire",
   CONDITIONNEMENT_CONCURRENT: 'Deux boîtes entamées du même lot',
-  REMONTEE_APRES_CLOTURE: 'Vente remontée après la clôture',
+  REMONTEE_APRES_CLOTURE: 'Opération remontée après la clôture',
   ECART_CAISSE: 'Écart de caisse',
   FOND_NON_COMPTE: 'Fond de caisse non compté',
   PLAGE_EPUISEE: 'Numéros de tickets épuisés',
@@ -14,7 +14,46 @@ export const LIBELLES_ANOMALIE: Record<TypeAnomalie, string> = {
   PRODUIT_ARCHIVE: 'Médicament archivé vendu',
   EVENEMENT_REJETE: 'Opération de caisse rejetée',
   SEQUENCE_MANQUANTE: 'Opération de caisse manquante',
+  RECEPTION_COEFFICIENT_DIFFERENT:
+    'Réception hors ligne : unités par boîte différentes',
+  FICHE_MODIFIEE_ENTRETEMPS:
+    'Fiche modifiée hors ligne et ailleurs entre-temps',
+  THEORIQUE_DIVERGENT: 'Inventaire hors ligne : stock différent du poste',
+  CREDIT_TROP_PERCU: 'Crédit : trop-perçu sur un remboursement',
+  IMPORT_DIFFERE_PARTIEL: 'Import Excel hors ligne : lignes non importées',
+  OPERATION_ECARTEE: 'Opération du poste mise de côté',
 };
+
+/**
+ * Libellé d'une anomalie précise. `REMONTEE_APRES_CLOTURE` couvre trois entités :
+ * une vente (défaut), un remboursement de crédit et une caisse fermée après la clôture.
+ */
+export function libelleAnomalie(
+  type: TypeAnomalie,
+  pieceType: string | null,
+  details: unknown,
+): string {
+  if (type === 'REMONTEE_APRES_CLOTURE') {
+    const raison =
+      details !== null && typeof details === 'object'
+        ? (details as { raison?: unknown }).raison
+        : undefined;
+    if (
+      pieceType === 'RemboursementCredit' ||
+      (typeof raison === 'string' && raison.startsWith('REMBOURSEMENT_CREDIT_'))
+    ) {
+      return 'Remboursement remonté après la clôture';
+    }
+    if (
+      pieceType === 'SessionCaisse' ||
+      raison === 'CAISSE_FERMEE_APRES_CLOTURE'
+    ) {
+      return 'Caisse fermée après la clôture';
+    }
+    return 'Vente remontée après la clôture';
+  }
+  return LIBELLES_ANOMALIE[type];
+}
 
 export type EtatRattachement =
   | 'EN_ATTENTE'
