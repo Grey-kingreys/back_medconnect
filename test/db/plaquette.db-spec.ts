@@ -9,7 +9,6 @@ import { SessionsCaisseService } from 'src/pharmacie/caisse/sessions-caisse.serv
 import {
   FicheProduitService,
   MESSAGE_CONVERSION_REQUISE,
-  MESSAGE_UNITE_CHANGEMENT_AVEC_STOCK,
 } from 'src/pharmacie/fiche-produit.service';
 import { InventairesService } from 'src/pharmacie/inventaires/inventaires.service';
 import { SortiesStockService } from 'src/pharmacie/inventaires/sorties.service';
@@ -478,15 +477,15 @@ describe('Unité PLAQUETTE et parcours du porteur, sur base de test (PB21)', () 
   });
 
   describe('changement d unité sur une fiche (D724)', () => {
-    it('refusé avec du stock : 409 UNITE_CHANGEMENT_AVEC_STOCK, fiche inchangée', async () => {
+    it('fiche qualifiée avec du stock : 400 CONVERSION_REQUISE sans conversionStock (règle du 2026-12-25), fiche inchangée', async () => {
       const { stockId } = await nouvelleFiche({ unite: 'COMPRIME', coef: 10 });
       await modifier(stockId, { qualifie: true });
       await recevoirBoites(stockId, 1);
 
       const r = await refus(modifier(stockId, { uniteMinimale: 'PLAQUETTE' }));
-      expect(r.statut).toBe(409);
-      expect(r.corps.code).toBe('UNITE_CHANGEMENT_AVEC_STOCK');
-      expect(r.corps.message).toBe(MESSAGE_UNITE_CHANGEMENT_AVEC_STOCK);
+      expect(r.statut).toBe(400);
+      expect(r.corps.code).toBe('CONVERSION_REQUISE');
+      expect(r.corps.message).toBe(MESSAGE_CONVERSION_REQUISE);
       expect(await uniteDeFiche(stockId)).toMatchObject({
         u: 'COMPRIME',
         c: 10,
@@ -529,7 +528,7 @@ describe('Unité PLAQUETTE et parcours du porteur, sur base de test (PB21)', () 
       const refuse = await refus(
         modifier(stockId, { uniteMinimale: 'PLAQUETTE' }),
       );
-      expect(refuse.statut).toBe(409);
+      expect(refuse.statut).toBe(400);
       await inventaires.enregistrer(
         PHARMACIE,
         RESPONSABLE,
@@ -614,7 +613,7 @@ describe('Unité PLAQUETTE et parcours du porteur, sur base de test (PB21)', () 
       }
     });
 
-    it('refusé : fiche à -1 ou à régulariser de COMPRIME vers PLAQUETTE, fiche qualifiée en UNITE, fiche non qualifiée en UNITE à coefficient 10', async () => {
+    it('refusé : fiche à -1 ou à régulariser de COMPRIME vers PLAQUETTE, fiche non qualifiée en UNITE à coefficient 10 ; fiche qualifiée en UNITE : conversion exigée', async () => {
       // -1 : une vente sans lot sur une fiche vide
       const negative = await nouvelleFiche({ unite: 'COMPRIME', coef: 10 });
       await prisma.$transaction((tx) =>
@@ -659,7 +658,6 @@ describe('Unité PLAQUETTE et parcours du porteur, sur base de test (PB21)', () 
       for (const { stockId, unite } of [
         { stockId: negative.stockId, unite: 'COMPRIME' },
         { stockId: aRegulariser.stockId, unite: 'COMPRIME' },
-        { stockId: qualifiee.stockId, unite: 'UNITE' },
         { stockId: coef10.stockId, unite: 'UNITE' },
       ]) {
         const r = await refus(
@@ -669,6 +667,15 @@ describe('Unité PLAQUETTE et parcours du porteur, sur base de test (PB21)', () 
         expect(r.corps.code).toBe('UNITE_CHANGEMENT_AVEC_STOCK');
         expect(await uniteDeFiche(stockId)).toMatchObject({ u: unite });
       }
+      // Fiche qualifiée en UNITE avec du stock : la conversion est exigée (règle du 2026-12-25)
+      const q = await refus(
+        modifier(qualifiee.stockId, { uniteMinimale: 'PLAQUETTE' }),
+      );
+      expect(q.statut).toBe(400);
+      expect(q.corps.code).toBe('CONVERSION_REQUISE');
+      expect(await uniteDeFiche(qualifiee.stockId)).toMatchObject({
+        u: 'UNITE',
+      });
     });
 
     it('message de refus de vente au singulier : il reste 1 plaquette', async () => {

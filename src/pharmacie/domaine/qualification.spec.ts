@@ -194,3 +194,92 @@ describe('planifierMultiplication', () => {
     );
   });
 });
+
+describe('planifierMultiplication : fiche déjà qualifiée', () => {
+  it('lots à 1 et à 5 par boîte passés à 10', () => {
+    const plan = planifierMultiplication(
+      10,
+      [{ pointDeVenteId: 'pv1', quantite: 23 }],
+      [
+        lot({
+          lotId: 'a',
+          lotTechnique: false,
+          coefficientReception: 1,
+          solde: 3,
+          coutUnitaire: 5000,
+        }),
+        lot({
+          lotId: 'b',
+          lotTechnique: false,
+          coefficientReception: 5,
+          solde: 20,
+          coutUnitaire: 1000,
+        }),
+      ],
+      true,
+    );
+    expect(plan).toEqual({
+      ok: true,
+      quantiteAvant: 23,
+      quantiteApres: 70,
+      lots: [
+        {
+          lotId: 'a',
+          pointDeVenteId: 'pv1',
+          quantiteAvant: 3,
+          quantiteApres: 30,
+          correction: 27,
+          coutUnitaireApres: 500,
+        },
+        {
+          lotId: 'b',
+          pointDeVenteId: 'pv1',
+          quantiteAvant: 20,
+          quantiteApres: 40,
+          correction: 20,
+          coutUnitaireApres: 500,
+        },
+      ],
+    });
+  });
+
+  it('même coefficient : aucune correction, coût gardé', () => {
+    const plan = planifierMultiplication(
+      5,
+      [{ pointDeVenteId: 'pv1', quantite: 20 }],
+      [lot({ coefficientReception: 5, solde: 20, coutUnitaire: 700 })],
+      true,
+    );
+    expect(plan.ok).toBe(true);
+    if (plan.ok)
+      expect(plan.lots[0]).toMatchObject({
+        correction: 0,
+        quantiteApres: 20,
+        coutUnitaireApres: 700,
+      });
+  });
+
+  it('division non entière (lot à 4 vers 10, ou à 20 vers 10) : refus', () => {
+    for (const coefficientReception of [4, 20]) {
+      expect(
+        planifierMultiplication(
+          10,
+          [{ pointDeVenteId: 'pv1', quantite: 40 }],
+          [lot({ coefficientReception, solde: 40 })],
+          true,
+        ),
+      ).toEqual({ ok: false, code: 'STOCK_NON_CONVERTIBLE' });
+    }
+  });
+
+  it('agrégat différent de la somme des lots : refus', () => {
+    expect(
+      planifierMultiplication(
+        10,
+        [{ pointDeVenteId: 'pv1', quantite: 25 }],
+        [lot({ coefficientReception: 5, solde: 20 })],
+        true,
+      ),
+    ).toEqual({ ok: false, code: 'STOCK_NON_CONVERTIBLE' });
+  });
+});

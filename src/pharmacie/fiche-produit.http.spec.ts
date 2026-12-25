@@ -257,4 +257,28 @@ describe('Fiche produit (HTTP)', () => {
       expect.any(String),
     );
   });
+
+  it('8. changement d unité d une fiche qualifiée : uniteMinimale, coefficient et conversionStock transmis', async () => {
+    modifierFiche.mockClear();
+    const res = await request(serveur())
+      .patch(route)
+      .set('x-essai-user', 'pharmacien')
+      .send({
+        uniteMinimale: 'GELULE',
+        coefficientBoite: 10,
+        conversionStock: 'CONSERVER',
+      });
+    expect(res.status).toBe(200);
+    expect(modifierFiche).toHaveBeenCalledWith(
+      's1',
+      'pharmacien',
+      'k1',
+      expect.objectContaining({
+        uniteMinimale: 'GELULE',
+        coefficientBoite: 10,
+        conversionStock: 'CONSERVER',
+      }),
+      expect.any(String),
+    );
+  });
 });

@@ -82,7 +82,7 @@ export class ModifierFicheDto {
     enum: UNITES_MINIMALES,
     example: 'COMPRIME',
     description:
-      "Unité minimale de vente. PLAQUETTE : le coefficient est le nombre de plaquettes par boîte, le prix à l'unité celui d'une plaquette. Refusé (409 UNITE_CHANGEMENT_AVEC_STOCK) si la fiche a du stock, sauf pour une fiche non qualifiée en UNITE à coefficient 1 (qualification de la reprise, coefficient conservé, ou conversion avec conversionStock).",
+      "Unité minimale de vente. PLAQUETTE : le coefficient est le nombre de plaquettes par boîte, le prix à l'unité celui d'une plaquette. Fiche qualifiée avec du stock : conversionStock obligatoire (400 CONVERSION_REQUISE). Fiche non qualifiée avec du stock : refusé (409 UNITE_CHANGEMENT_AVEC_STOCK) sauf en UNITE à coefficient 1 (qualification de la reprise, coefficient conservé, ou conversion avec conversionStock).",
   })
   @ValidateIf(siPresent)
   @IsIn(UNITES_MINIMALES)
@@ -121,7 +121,7 @@ export class ModifierFicheDto {
     enum: CONVERSIONS_STOCK,
     example: 'MULTIPLIER',
     description:
-      "Lu seulement si le nombre d'unités par boîte change sur une fiche non qualifiée : MULTIPLIER convertit le stock repris (boîtes) en unités, CONSERVER garde les quantités telles quelles. Obligatoire si la fiche a du stock ; qualifie la fiche.",
+      "Lu si le nombre d'unités par boîte change, ou si l'unité change sur une fiche qualifiée : le stock actuel compte-t-il des boîtes (MULTIPLIER : chaque lot est multiplié par nouveau coefficient / coefficient du lot, division entière exigée sinon 409 CONVERSION_IMPOSSIBLE) ou des unités (CONSERVER : quantités gardées) ? Obligatoire pour une fiche non qualifiée qui a du stock et pour tout changement d'unité d'une fiche qualifiée qui a du stock ; qualifie la fiche. Sur une fiche qualifiée, un coefficient seul sans conversionStock vaut pour les prochaines réceptions.",
   })
   @ValidateIf(siPresent)
   @IsIn(CONVERSIONS_STOCK)

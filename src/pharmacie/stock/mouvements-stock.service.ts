@@ -133,6 +133,8 @@ export interface QualificationLot {
   correction: number;
   auteurId: string | null;
   horodatageServeur: Date;
+  /** Clé d'idempotence du mouvement ; par défaut `qualification:<lotId>`. */
+  evenementId?: string;
 }
 
 /** Clé du verrou consultatif d'une fiche (D433, D507). */
@@ -411,7 +413,7 @@ export class MouvementsStockService {
     };
   }
 
-  /** Multiplie un lot technique à la qualification de sa fiche (D557) : lot mis à jour puis mouvement CORRECTION. */
+  /** Multiplie un lot à la qualification ou à la conversion de sa fiche (D557) : lot mis à jour puis mouvement CORRECTION. */
   async qualifierLotTechnique(
     tx: Prisma.TransactionClient,
     q: QualificationLot,
@@ -426,7 +428,7 @@ export class MouvementsStockService {
       },
     });
     return this.ecrire(tx, {
-      evenementId: `qualification:${q.lotId}`,
+      evenementId: q.evenementId ?? `qualification:${q.lotId}`,
       pointDeVenteId: q.pointDeVenteId,
       stockMedicamentId: q.stockMedicamentId,
       lotId: q.lotId,

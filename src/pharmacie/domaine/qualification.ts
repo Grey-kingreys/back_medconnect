@@ -42,18 +42,28 @@ export function aDuStock(
   );
 }
 
-/** Plan de la multiplication par le nouveau coefficient (D557). */
+/**
+ * Plan de la multiplication par le nouveau coefficient (D557). Un lot reçu à c unités par boîte est
+ * multiplié par (coefficient / c), qui doit être entière (un lot à 1 unité par boîte vaut donc coefficient,
+ * un lot à 5 passé à 10 vaut 2). Sans `lotsDejaConvertisPermis`, tout lot qui n'est pas à 1 par boîte est refusé ; avec, un lot dont le coefficient ne divise pas le nouveau est refusé.
+ */
 export function planifierMultiplication(
   coefficient: number,
   produits: readonly SoldeProduitPv[],
   lots: readonly LotAConvertir[],
+  lotsDejaConvertisPermis = false,
 ): PlanMultiplication {
   exigerEntier(coefficient, 'coefficient', 1);
 
   const consideres = lots.filter((l) => l.solde > 0);
-  // Lot technique (reprise) ou lot reçu par réception ou import : tous comptent des unités par boîte figées à 1.
-  // Un lot déjà converti (coefficient autre que 1) est refusé.
-  if (consideres.some((l) => l.coefficientReception !== 1)) {
+  // Qualification d'une reprise : tous les lots comptent 1 unité par boîte. Fiche déjà qualifiée : un lot déjà converti est permis si son coefficient divise le nouveau.
+  if (
+    consideres.some((l) =>
+      lotsDejaConvertisPermis
+        ? coefficient % l.coefficientReception !== 0
+        : l.coefficientReception !== 1,
+    )
+  ) {
     return { ok: false, code: 'STOCK_NON_CONVERTIBLE' };
   }
 
@@ -77,7 +87,8 @@ export function planifierMultiplication(
     a.lotId < b.lotId ? -1 : a.lotId > b.lotId ? 1 : 0,
   );
   const convertis: LotConverti[] = tries.map((l) => {
-    const quantiteApres = l.solde * coefficient;
+    const rapport = coefficient / l.coefficientReception;
+    const quantiteApres = l.solde * rapport;
     return {
       lotId: l.lotId,
       pointDeVenteId: l.pointDeVenteId,
@@ -85,7 +96,7 @@ export function planifierMultiplication(
       quantiteApres,
       correction: quantiteApres - l.solde,
       coutUnitaireApres:
-        l.coutUnitaire === 0 ? 0 : arrondiGnf(l.coutUnitaire / coefficient),
+        l.coutUnitaire === 0 ? 0 : arrondiGnf(l.coutUnitaire / rapport),
     };
   });
 
