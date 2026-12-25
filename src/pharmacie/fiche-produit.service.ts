@@ -27,11 +27,9 @@ export const MESSAGE_FICHE_INTROUVABLE =
 export const MESSAGE_PRIX_UNITE_SANS_DECONDITIONNEMENT =
   "Un prix à l'unité n'est possible que si ce médicament se vend aussi à l'unité. Activez la vente à l'unité ou retirez le prix à l'unité.";
 export const MESSAGE_CONVERSION_REQUISE =
-  "Ce médicament a du stock : précisez comment convertir le stock existant avant de changer le nombre d'unités par boîte.";
-export const MESSAGE_FICHE_DEJA_QUALIFIEE =
-  "Ce médicament est déjà qualifié : son stock n'est plus converti. Enregistrez le nouveau nombre d'unités par boîte sans conversion : il vaudra pour les prochaines réceptions.";
+  "Ce médicament a du stock : précisez comment convertir le stock existant avant de changer l'unité ou le nombre d'unités par boîte.";
 export const MESSAGE_CONVERSION_IMPOSSIBLE =
-  "Une partie du stock de ce médicament a déjà été convertie ou reste à régulariser : il ne peut pas être converti automatiquement. Choisissez la seconde réponse (le stock garde son nombre d'unités), puis corrigez la quantité par un inventaire.";
+  "Une partie du stock de ce médicament ne peut pas être convertie automatiquement : un lot ne se divise pas en nombre entier, ou une part reste à régulariser. Choisissez la seconde réponse (le stock garde son nombre d'unités), puis corrigez la quantité par un inventaire.";
 export const MESSAGE_CONVERSION_TROP_GRANDE =
   "La conversion donnerait une quantité trop grande pour être enregistrée. Vérifiez le nombre d'unités par boîte.";
 export const MESSAGE_UNITE_CHANGEMENT_AVEC_STOCK =
@@ -138,6 +136,74 @@ export class FicheProduitService {
     return { lots, produits };
   }
 
+  /** Conversion du stock demandée (PB13) : CONSERVER garde les quantités, MULTIPLIER planifie les lots (409 CONVERSION_IMPOSSIBLE si impossible). */
+  private conversionDuStock(
+    mode: ConversionStock,
+    stock: boolean,
+    coefficientAvant: number,
+    coefficientApres: number,
+    produits: { pointDeVenteId: string; quantite: number }[],
+    lots: LotAConvertir[],
+    multiplicationPermise: boolean,
+    multiplicationDeLotsConvertis: boolean,
+  ): {
+    conversion: ConversionAppliquee;
+    plan: Extract<PlanMultiplication, { ok: true }> | null;
+  } {
+    const quantiteAvant = produits.reduce((somme, p) => somme + p.quantite, 0);
+    if (mode === 'CONSERVER' || !stock) {
+      return {
+        conversion: {
+          mode,
+          coefficientAvant,
+          coefficientApres,
+          quantiteAvant,
+          quantiteApres: quantiteAvant,
+          lots: [],
+        },
+        plan: null,
+      };
+    }
+    if (!multiplicationPermise) {
+      throw new ConflictException({
+        message: MESSAGE_CONVERSION_IMPOSSIBLE,
+        code: 'CONVERSION_IMPOSSIBLE',
+      });
+    }
+    const calcul = planifierMultiplication(
+      coefficientApres,
+      produits,
+      lots,
+      multiplicationDeLotsConvertis,
+    );
+    if (!calcul.ok) {
+      throw new ConflictException({
+        message:
+          calcul.code === 'STOCK_NON_CONVERTIBLE'
+            ? MESSAGE_CONVERSION_IMPOSSIBLE
+            : MESSAGE_CONVERSION_TROP_GRANDE,
+        code: 'CONVERSION_IMPOSSIBLE',
+      });
+    }
+    return {
+      conversion: {
+        mode: 'MULTIPLIER',
+        coefficientAvant,
+        coefficientApres,
+        quantiteAvant: calcul.quantiteAvant,
+        quantiteApres: calcul.quantiteApres,
+        lots: calcul.lots.map(
+          ({ lotId, quantiteAvant: avant, quantiteApres: apres }) => ({
+            lotId,
+            quantiteAvant: avant,
+            quantiteApres: apres,
+          }),
+        ),
+      },
+      plan: calcul,
+    };
+  }
+
   async modifierFiche(
     structureId: string,
     userId: string,
@@ -190,22 +256,12 @@ export class FicheProduitService {
 
         const coefficientChange =
           voulus.coefficientBoite !== existante.coefficientBoite;
-        if (
-          coefficientChange &&
-          existante.qualifie &&
-          dto.conversionStock !== undefined
-        ) {
-          throw new ConflictException({
-            message: MESSAGE_FICHE_DEJA_QUALIFIEE,
-            code: 'FICHE_DEJA_QUALIFIEE',
-          });
-        }
-
         const uniteChange = voulus.uniteMinimale !== existante.uniteMinimale;
         let conversion: ConversionAppliquee | null = null;
         let plan: Extract<PlanMultiplication, { ok: true }> | null = null;
         let maintenant = new Date();
-        if (uniteChange && !(coefficientChange && !existante.qualifie)) {
+        let lotsAvant: LotAConvertir[] = [];
+        if (uniteChange && !existante.qualifie && !coefficientChange) {
           // Unité seule : le stock compté dans l'ancienne unité ne peut pas changer de sens (D724)
           await this.mouvementsStock.verrouillerFiches(tx, [stockId]);
           const { lots, produits } = await this.lireStockFiche(tx, stockId);
@@ -226,6 +282,7 @@ export class FicheProduitService {
           >`SELECT clock_timestamp() AS "maintenant"`;
           maintenant = horloge;
           const { lots, produits } = await this.lireStockFiche(tx, stockId);
+          lotsAvant = lots;
           const stock = aDuStock(produits, lots);
           if (stock && dto.conversionStock === undefined) {
             throw new BadRequestException({
@@ -247,57 +304,55 @@ export class FicheProduitService {
           }
           if (dto.conversionStock !== undefined) {
             voulus.qualifie = true;
-            const quantiteAvant = produits.reduce(
-              (somme, p) => somme + p.quantite,
-              0,
-            );
-            if (dto.conversionStock === 'CONSERVER' || !stock) {
-              conversion = {
-                mode: dto.conversionStock,
-                coefficientAvant: existante.coefficientBoite,
-                coefficientApres: voulus.coefficientBoite,
-                quantiteAvant,
-                quantiteApres: quantiteAvant,
-                lots: [],
-              };
-            } else {
+            const resultat = this.conversionDuStock(
+              dto.conversionStock,
+              stock,
+              existante.coefficientBoite,
+              voulus.coefficientBoite,
+              produits,
+              lots,
               // Le stock repris compte des boîtes seulement si la fiche comptait 1 unité par boîte (D565)
-              if (existante.coefficientBoite !== 1) {
-                throw new ConflictException({
-                  message: MESSAGE_CONVERSION_IMPOSSIBLE,
-                  code: 'CONVERSION_IMPOSSIBLE',
-                });
-              }
-              const calcul = planifierMultiplication(
-                voulus.coefficientBoite,
-                produits,
-                lots,
-              );
-              if (!calcul.ok) {
-                throw new ConflictException({
-                  message:
-                    calcul.code === 'STOCK_NON_CONVERTIBLE'
-                      ? MESSAGE_CONVERSION_IMPOSSIBLE
-                      : MESSAGE_CONVERSION_TROP_GRANDE,
-                  code: 'CONVERSION_IMPOSSIBLE',
-                });
-              }
-              plan = calcul;
-              conversion = {
-                mode: 'MULTIPLIER',
-                coefficientAvant: existante.coefficientBoite,
-                coefficientApres: voulus.coefficientBoite,
-                quantiteAvant: calcul.quantiteAvant,
-                quantiteApres: calcul.quantiteApres,
-                lots: calcul.lots.map(
-                  ({ lotId, quantiteAvant: avant, quantiteApres: apres }) => ({
-                    lotId,
-                    quantiteAvant: avant,
-                    quantiteApres: apres,
-                  }),
-                ),
-              };
-            }
+              existante.coefficientBoite === 1,
+              false,
+            );
+            conversion = resultat.conversion;
+            plan = resultat.plan;
+          }
+        }
+
+        // Fiche déjà qualifiée : l'unité change (conversion obligatoire s'il y a du stock) ou le coefficient change avec une conversion demandée
+        if (
+          existante.qualifie &&
+          (uniteChange ||
+            (coefficientChange && dto.conversionStock !== undefined))
+        ) {
+          await this.mouvementsStock.verrouillerFiches(tx, [stockId]);
+          const [{ maintenant: horloge }] = await tx.$queryRaw<
+            { maintenant: Date }[]
+          >`SELECT clock_timestamp() AS "maintenant"`;
+          maintenant = horloge;
+          const { lots, produits } = await this.lireStockFiche(tx, stockId);
+          lotsAvant = lots;
+          const stock = aDuStock(produits, lots);
+          if (stock && dto.conversionStock === undefined) {
+            throw new BadRequestException({
+              message: MESSAGE_CONVERSION_REQUISE,
+              code: 'CONVERSION_REQUISE',
+            });
+          }
+          if (dto.conversionStock !== undefined) {
+            const resultat = this.conversionDuStock(
+              dto.conversionStock,
+              stock,
+              existante.coefficientBoite,
+              voulus.coefficientBoite,
+              produits,
+              lots,
+              true,
+              true,
+            );
+            conversion = resultat.conversion;
+            plan = resultat.plan;
           }
         }
 
@@ -326,7 +381,15 @@ export class FicheProduitService {
         if (plan) {
           for (const l of plan.lots) {
             if (l.correction > 0) {
+              const coefficientLot =
+                lotsAvant.find((x) => x.lotId === l.lotId)
+                  ?.coefficientReception ?? 1;
               await this.mouvementsStock.qualifierLotTechnique(tx, {
+                // Premier passage d'un lot à 1 par boîte : clé historique ; un lot déjà converti prend le coefficient visé dans sa clé
+                evenementId:
+                  coefficientLot === 1
+                    ? `qualification:${l.lotId}`
+                    : `qualification:${l.lotId}:${voulus.coefficientBoite}`,
                 lotId: l.lotId,
                 stockMedicamentId: stockId,
                 pointDeVenteId: l.pointDeVenteId,

@@ -12,7 +12,6 @@ import {
   MESSAGE_CONVERSION_IMPOSSIBLE,
   MESSAGE_CONVERSION_REQUISE,
   MESSAGE_CONVERSION_TROP_GRANDE,
-  MESSAGE_FICHE_DEJA_QUALIFIEE,
   MESSAGE_FICHE_ENREGISTREE,
   MESSAGE_STOCK_CONSERVE,
   messageStockMultiplie,
@@ -527,7 +526,7 @@ describe('Qualification d une fiche, sur base de test (PB13)', () => {
     expect(await nombreMouvements(autre.stockId)).toBe(0);
   });
 
-  it('conversion refusée après qualification', async () => {
+  it('fiche qualifiée : coefficient non divisible refusé (CONVERSION_IMPOSSIBLE), rejeu sans effet, coefficient seul pour les prochaines réceptions', async () => {
     const { stockId } = await nouvelleFiche();
     const lotId = await lotTechnique(stockId, 12);
     await modifier(stockId, {
@@ -536,17 +535,18 @@ describe('Qualification d une fiche, sur base de test (PB13)', () => {
       conversionStock: 'MULTIPLIER',
     });
 
-    for (const conversionStock of ['MULTIPLIER', 'CONSERVER'] as const) {
-      const e = await refus(
-        modifier(stockId, { coefficientBoite: 10, conversionStock }),
-      );
-      expect(e.statut).toBe(409);
-      expect(e.corps.code).toBe('FICHE_DEJA_QUALIFIEE');
-      expect(e.corps.message).toBe(MESSAGE_FICHE_DEJA_QUALIFIEE);
-      expect((await fiche(stockId)).coefficientBoite).toBe(20);
-      expect(await soldeLot(lotId)).toBe(240);
-      expect(await mouvementsQualification(stockId)).toHaveLength(1);
-    }
+    const e = await refus(
+      modifier(stockId, {
+        coefficientBoite: 10,
+        conversionStock: 'MULTIPLIER',
+      }),
+    );
+    expect(e.statut).toBe(409);
+    expect(e.corps.code).toBe('CONVERSION_IMPOSSIBLE');
+    expect(e.corps.message).toBe(MESSAGE_CONVERSION_IMPOSSIBLE);
+    expect((await fiche(stockId)).coefficientBoite).toBe(20);
+    expect(await soldeLot(lotId)).toBe(240);
+    expect(await mouvementsQualification(stockId)).toHaveLength(1);
 
     const rejeu = await modifier(stockId, {
       coefficientBoite: 20,
@@ -558,8 +558,136 @@ describe('Qualification d une fiche, sur base de test (PB13)', () => {
 
     const sans = await modifier(stockId, { coefficientBoite: 10 });
     expect(sans.data.coefficientBoite).toBe(10);
+    expect(sans.data.conversion).toBeNull();
     expect(await soldeLot(lotId)).toBe(240);
     expect((await lot(lotId)).coefficientReception).toBe(20);
+  });
+
+  it('fiche qualifiée, unité changée avec du stock : CONVERSION_REQUISE sans choix, CONSERVER garde les unités', async () => {
+    const { stockId } = await nouvelleFiche();
+    const lotId = await lotTechnique(stockId, 12);
+    await modifier(stockId, {
+      coefficientBoite: 20,
+      uniteMinimale: 'COMPRIME',
+      conversionStock: 'MULTIPLIER',
+    });
+
+    const e = await refus(modifier(stockId, { uniteMinimale: 'PLAQUETTE' }));
+    expect(e.statut).toBe(400);
+    expect(e.corps.code).toBe('CONVERSION_REQUISE');
+    expect(e.corps.message).toBe(MESSAGE_CONVERSION_REQUISE);
+
+    const r = await modifier(stockId, {
+      uniteMinimale: 'PLAQUETTE',
+      coefficientBoite: 4,
+      conversionStock: 'CONSERVER',
+    });
+    expect(r.data.uniteMinimale).toBe('PLAQUETTE');
+    expect(r.data.coefficientBoite).toBe(4);
+    expect(r.data.conversion).toMatchObject({
+      mode: 'CONSERVER',
+      quantiteAvant: 240,
+      quantiteApres: 240,
+    });
+    expect(await soldeLot(lotId)).toBe(240);
+    expect(await mouvementsQualification(stockId)).toHaveLength(1);
+  });
+
+  it('fiche qualifiée, unité changée : MULTIPLIER sur des lots à 1 et à 5 par boîte vers 10', async () => {
+    const { stockId } = await nouvelleFiche();
+    const lotA = await nouveauLot(stockId, {
+      quantite: 3,
+      coef: 1,
+      cout: 5000,
+    });
+    const lotB = await nouveauLot(stockId, {
+      quantite: 20,
+      coef: 5,
+      cout: 1000,
+    });
+    await sql(
+      'UPDATE "StockMedicament" SET "qualifie" = true, "uniteMinimale" = \'COMPRIME\', "coefficientBoite" = 5 WHERE "id" = $1',
+      [stockId],
+    );
+
+    const r = await modifier(stockId, {
+      uniteMinimale: 'GELULE',
+      coefficientBoite: 10,
+      conversionStock: 'MULTIPLIER',
+    });
+    expect(r.data.conversion).toMatchObject({
+      mode: 'MULTIPLIER',
+      quantiteAvant: 23,
+      quantiteApres: 70,
+    });
+    expect(await soldeLot(lotA)).toBe(30);
+    expect(await soldeLot(lotB)).toBe(40);
+    expect(await soldeProduit(stockId)).toBe(70);
+    expect(await lot(lotA)).toEqual({
+      coefficientReception: 10,
+      coutUnitaire: 500,
+    });
+    expect(await lot(lotB)).toEqual({
+      coefficientReception: 10,
+      coutUnitaire: 500,
+    });
+    expect(
+      (await mouvementsQualification(stockId)).map((m) => [
+        m.lotId,
+        m.type,
+        Number(m.quantite),
+        m.evenementId,
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        [lotA, 'CORRECTION', 27, `qualification:${lotA}`],
+        [lotB, 'CORRECTION', 20, `qualification:${lotB}:10`],
+      ]),
+    );
+    expect((await fiche(stockId)).coefficientBoite).toBe(10);
+  });
+
+  it('fiche qualifiée : MULTIPLIER impossible si la division n est pas entière, rien n est écrit', async () => {
+    const { stockId } = await nouvelleFiche();
+    const lotId = await nouveauLot(stockId, { quantite: 20, coef: 4 });
+    await sql(
+      'UPDATE "StockMedicament" SET "qualifie" = true, "uniteMinimale" = \'COMPRIME\', "coefficientBoite" = 4 WHERE "id" = $1',
+      [stockId],
+    );
+    const e = await refus(
+      modifier(stockId, {
+        uniteMinimale: 'GELULE',
+        coefficientBoite: 10,
+        conversionStock: 'MULTIPLIER',
+      }),
+    );
+    expect(e.statut).toBe(409);
+    expect(e.corps.code).toBe('CONVERSION_IMPOSSIBLE');
+    expect(await soldeLot(lotId)).toBe(20);
+    expect((await fiche(stockId)).coefficientBoite).toBe(4);
+    expect(await mouvementsQualification(stockId)).toEqual([]);
+  });
+
+  it('fiche qualifiée : vente antérieure à une conversion MULTIPLIER non annulable', async () => {
+    const { stockId } = await nouvelleFiche({ prixBoite: 1000 });
+    const lotId = await nouveauLot(stockId, {
+      quantite: 40,
+      coef: 5,
+      cout: 100,
+    });
+    await sql(
+      'UPDATE "StockMedicament" SET "qualifie" = true, "uniteMinimale" = \'COMPRIME\', "coefficientBoite" = 5 WHERE "id" = $1',
+      [stockId],
+    );
+    const venteA = await vendre({ lignes: [{ stockId, quantite: 2 }] });
+    await modifier(stockId, {
+      coefficientBoite: 10,
+      conversionStock: 'MULTIPLIER',
+    });
+    expect(await soldeLot(lotId)).toBe(60);
+    const e = await refus(annuler(venteA.data.id));
+    expect(e.statut).toBe(409);
+    expect(e.corps.code).toBe('PIECE_NON_ANNULABLE');
   });
 
   it('MULTIPLIER : 230 boîtes reçues par une réception passent à 2 300 unités (10 par boîte), coût par unité divisé', async () => {
